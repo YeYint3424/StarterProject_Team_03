@@ -248,9 +248,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-      # 6. Session 8 - Build Once. On main only: hand the image that was just
-      #    built and scanned, and its SBOM, to the publish job. Nothing is
-      #    rebuilt later. Kept one day: it is a hand-over, not an archive.
+      # Build Once. On main only: hand the image that was just built and
+      # scanned, and its SBOM, to the publish job. Kept one day: a hand-over.
       - name: Save the scanned image (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
@@ -267,12 +266,6 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # --------------------------------------------------------------------------
-  # Session 8 - release-please. Runs on main only. It never builds anything.
-  # It reads the Conventional Commits since the last release and keeps ONE
-  # release pull request open ("chore(main): release 0.2.0"). Merging that PR
-  # is the decision to release: it creates tag vX.Y.Z, the GitHub release and
-  # the CHANGELOG entry, and this job then reports release_created=true.
   release:
     name: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -285,7 +278,6 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       version: ${{ steps.release.outputs.version }}
-
     steps:
       - name: release-please
         id: release
@@ -294,9 +286,6 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # --------------------------------------------------------------------------
-  # Session 8 - publish. Only after EVERY gate is green, only on main.
-  # Not a required check: it does not run on pull requests.
   publish:
     name: publish
     needs: [build-and-test, sast, supply-chain, release]
@@ -306,7 +295,7 @@ jobs:
     permissions:
       contents: read
       packages: write               # push to ghcr.io with GITHUB_TOKEN
-      id-token: write               # OIDC token for the Sigstore signing certificate
+      id-token: write               # OIDC token for the signing certificate
       attestations: write           # store the attestations
 
     steps:
@@ -325,8 +314,6 @@ jobs:
         id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
-      # GITHUB_TOKEN: issued for this job, scoped by `permissions:`, expires
-      # when the job ends. No registry password is stored anywhere.
       - name: Log in to GHCR
         uses: docker/login-action@v4
         with:
@@ -344,42 +331,35 @@ jobs:
           sha_tag="sha-${GITHUB_SHA::7}"
           docker tag devopslab-api:ci "$IMAGE:$sha_tag"
           docker push "$IMAGE:$sha_tag"
-          tags="$sha_tag"
 
           # A release adds a SemVer tag to the SAME image: same digest.
           if [ "$RELEASE_CREATED" = "true" ]; then
             docker tag devopslab-api:ci "$IMAGE:$VERSION"
             docker push "$IMAGE:$VERSION"
-            tags="$tags, $VERSION"
           fi
-
+          
           ref="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$sha_tag")"
           digest="${ref#*@}"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
           {
             echo "### Published"
-            echo ""
             echo "| | |"
             echo "|---|---|"
             echo "| Image | \`$IMAGE\` |"
-            echo "| Tags | $tags |"
+            echo "| Tags | $sha_tag |"
             echo "| **Digest** | \`$digest\` |"
             echo "| Commit | \`$GITHUB_SHA\` |"
-            echo ""
-            echo "Promote by digest: \`$IMAGE@$digest\`"
           } >> "$GITHUB_STEP_SUMMARY"
-
-      # SLSA build provenance: signed statement that THIS workflow, from THIS
-      # commit of THIS repository, produced THIS digest. Pushed next to the
-      # image, so anyone who can pull it can verify it.
+      # SLSA build provenance: a signed statement that THIS workflow, from THIS
+      # commit of THIS repository, produced THIS digest.
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
           subject-name: ${{ steps.name.outputs.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
-          create-storage-record: false    # storage records need an organisation-owned repo
+          create-storage-record: false
 
       # The SBOM of the same digest, signed the same way.
       - name: Attest SBOM
@@ -390,3 +370,4 @@ jobs:
           sbom-path: release-candidate/devopslab-api.cdx.json
           push-to-registry: true
           create-storage-record: false
+      
