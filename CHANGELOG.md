@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.0](https://github.com/ctphu/StarterProject/compare/v0.1.0...v0.2.0) (2026-11-21)
+## [0.2.0](https://github.com/ctphu/StarterProject/compare/devopslab-api-v0.1.0...devopslab-api-v0.2.0) (2026-12-04)
 
 
 ### Features
@@ -18,10 +18,15 @@
 * create sbom directory before generating CycloneDX SBOM ([77c5d38](https://github.com/ctphu/StarterProject/commit/77c5d38adb98f94c24ef51b40eb8396a75434a23))
 * enhance CI pipeline with unit and integration tests ([e011e62](https://github.com/ctphu/StarterProject/commit/e011e620f4d2a7f1e8a5e93655d348f2b2b4bbbf))
 * Implement product and category management with database seeding and health checks ([67d7f8b](https://github.com/ctphu/StarterProject/commit/67d7f8bd0d39546fc7137d1f2f7ab46783218e92))
+* publish the scanned image to GHCR with provenance ([8b5a8b9](https://github.com/ctphu/StarterProject/commit/8b5a8b9b44d3e0412fac94a463d65f4ccdb9925a))
+* publish the scanned image to GHCR with provenance ([3b7001b](https://github.com/ctphu/StarterProject/commit/3b7001b09866bcda51a1e8e26cab2b4bacd98198))
 * publish the scanned image to GHCR with provenance ([8b53c71](https://github.com/ctphu/StarterProject/commit/8b53c71f0927f72a653f59042794265426462038))
 * publish the scanned image to GHCR with provenance ([068cde0](https://github.com/ctphu/StarterProject/commit/068cde0dae8090ec89ae6d322df09991c5e9b9b0))
 * remove obsolete CI pipeline placeholder file ([83c3bf9](https://github.com/ctphu/StarterProject/commit/83c3bf93f48d728e21a26e8292e1a640b19c26d4))
+* remove obsolete release-please configuration and manifest files ([e480f22](https://github.com/ctphu/StarterProject/commit/e480f2244712dc9c7a75614a5815314c9ede92e5))
 * remove password from connection string in appsettings.json ([20c2f75](https://github.com/ctphu/StarterProject/commit/20c2f7513934d674369019a227191092281422e8))
+* show the environment name at / ([57a72e8](https://github.com/ctphu/StarterProject/commit/57a72e820a655757385e1d3ea448e3ea1545451b))
+* show the environment name at / ([5755517](https://github.com/ctphu/StarterProject/commit/575551732ace3aa619dc50b6a51b7c17971d7600))
 * update Dockerfile for runtime image and add Dockerfile.alpine; enhance docker-compose.yml with API service ([272ff44](https://github.com/ctphu/StarterProject/commit/272ff444f7e8aa4d8e97a8f54c0ff66745b0a9fd))
 
 
@@ -29,3 +34,5 @@
 
 * correct connection string port in appsettings.json ([1213caa](https://github.com/ctphu/StarterProject/commit/1213caabf7efe14626833133684c713a0b1f935a))
 * correct connection string port in appsettings.json ([3f4ad16](https://github.com/ctphu/StarterProject/commit/3f4ad161996bed949f8ebe443e3345266f326e7d))
+* report the release version at / ([db324d8](https://github.com/ctphu/StarterProject/commit/db324d85aa438ee93a477ecbe534099da3675025))
+* report the release version at / ([c9d7ecf](https://github.com/ctphu/StarterProject/commit/c9d7ecf38e59c9eea5fe707a8b867b1c2c1b01c9))
