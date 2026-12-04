@@ -248,4 +248,98 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+      # Build Once. On main only: hand the image that was just built and
+      # scanned, and its SBOM, to the publish job. Kept one day: a hand-over.
+      - name: Save the scanned image (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p release-candidate
+          docker save devopslab-api:ci | gzip > release-candidate/image.tar.gz
+          cp sbom/devopslab-api.cdx.json release-candidate/
+
+      - name: Upload the release candidate (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-candidate-${{ github.run_id }}
+          path: release-candidate/
+          retention-days: 1
+          overwrite: true
+      
+  publish:
+    name: publish
+    needs: [build-and-test, sast, supply-chain]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write               # push to ghcr.io with GITHUB_TOKEN
+      id-token: write               # OIDC token for the signing certificate
+      attestations: write           # store the attestations
+
+    steps:
+      - name: Download the release candidate
+        uses: actions/download-artifact@v8
+        with:
+          name: release-candidate-${{ github.run_id }}
+          path: release-candidate
+
+      # The image supply-chain scanned - not a new build of the same commit.
+      - name: Load the scanned image
+        run: gunzip -c release-candidate/image.tar.gz | docker load
+
+      # GHCR requires lower case; owner names often are not.
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag and push
+        id: push
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          sha_tag="sha-${GITHUB_SHA::7}"
+          docker tag devopslab-api:ci "$IMAGE:$sha_tag"
+          docker push "$IMAGE:$sha_tag"
+
+          ref="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$sha_tag")"
+          digest="${ref#*@}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Published"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`$IMAGE\` |"
+            echo "| Tags | $sha_tag |"
+            echo "| **Digest** | \`$digest\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # SLSA build provenance: a signed statement that THIS workflow, from THIS
+      # commit of THIS repository, produced THIS digest.
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # The SBOM of the same digest, signed the same way.
+      - name: Attest SBOM
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: release-candidate/devopslab-api.cdx.json
+          push-to-registry: true
+          create-storage-record: false
       
