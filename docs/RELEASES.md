@@ -6,7 +6,8 @@ digest to Production. A tag is a label — the digest is the artifact.
 
 | Version | Digest (`sha256:…`) | Commit | Date | CI run | Attestation verified by |
 |---|---|---|---|---|---|
-| 0.2.0 | `sha256:` | `` | | [run]() | `scripts/verify-release.sh` — name |
+| 0.2.0 | — never published (the `release` job failed: Actions was not allowed to create pull requests) | | | | |
+| 0.3.0 | `sha256:799b8a2be19f0f8b1abaa887ce5e57681f93b52042ead92e927767f4b9a6ee61` | `cf9d923` | 2026-12-05 | [run](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/47472143587) | `scripts/verify-release.sh` — name |
 
 How to fill a row: open the `publish` job of the main-branch run that created the
 release, copy the **Digest** from the run summary, then run

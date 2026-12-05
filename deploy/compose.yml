@@ -1,0 +1,73 @@
+# =============================================================================
+# deploy/compose.yml - ONE file for every deployed environment (Session 9).
+#
+#   Staging and Production differ ONLY in the values passed in from outside:
+#   the project name (-p), and the variables below. Nothing in this file, and
+#   nothing in the image, knows which environment it is.
+#
+#   Never run this by hand with a tag. scripts/deploy.sh is the only caller,
+#   and it refuses anything that is not image@sha256:<digest>.
+#
+# Required variables (the deploy job gets them from the GitHub Environment):
+#   IMAGE                   ghcr.io/<owner>/<repo>@sha256:<digest>
+#   ASPNETCORE_ENVIRONMENT  Staging | Production
+#   API_PORT                host port: 8081 for staging, 8082 for production
+#   MSSQL_SA_PASSWORD       environment secret - a different one per environment
+# =============================================================================
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD is not set - it is an environment secret}"
+      MSSQL_PID: "Developer"
+      # Two environments share one machine in this course. Without a cap each
+      # SQL Server takes whatever memory it can get.
+      MSSQL_MEMORY_LIMIT_MB: "${MSSQL_MEMORY_LIMIT_MB:-1536}"
+    networks:
+      - backend
+    volumes:
+      - mssql-data:/var/opt/mssql
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    # A digest, never a tag. Compose would happily take ":latest" here -
+    # scripts/deploy.sh is what refuses it.
+    image: "${IMAGE:?IMAGE is not set - deploy through scripts/deploy.sh}"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:?ASPNETCORE_ENVIRONMENT is not set - it is an environment variable}"
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Default: >-
+        Server=sqlserver,1433;Database=DevOpsLab;User Id=sa;
+        Password=${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD is not set - it is an environment secret};
+        TrustServerCertificate=True;Encrypt=True
+    ports:
+      - "${API_PORT:?API_PORT is not set - it is an environment variable}:8080"
+    networks:
+      - backend
+    restart: unless-stopped
+    # No healthcheck block: the chiseled image has no shell and no curl
+    # (Session 6, ADR 0001). Readiness is checked from OUTSIDE by deploy.sh.
+
+networks:
+  backend:
+    driver: bridge
+
+# Namespaced by the project name: devopslab-staging_mssql-data and
+# devopslab-production_mssql-data are two different volumes.
+volumes:
+  mssql-data:
