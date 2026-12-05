@@ -1,0 +1,90 @@
+name: deploy-verify
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy-verify:
+    name: deploy-verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: staging
+    env:
+      MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Deployment secret is present
+        run: |
+          [ -n "$MSSQL_SA_PASSWORD" ] || { echo "::error::MSSQL_SA_PASSWORD missing in environment 'staging'"; exit 1; }
+          echo "Secret present: $MSSQL_SA_PASSWORD"   # GitHub prints *** here
+
+      - name: Build image
+        run: docker build -t devopslab-api:verify .
+
+      - name: Image contains no credential (history, metadata, files)
+        run: |
+          docker history --no-trunc devopslab-api:verify > history.txt
+          docker image inspect devopslab-api:verify > inspect.txt
+          cid=$(docker create devopslab-api:verify); mkdir rootfs
+          docker export "$cid" | tar -x -C rootfs; docker rm "$cid" >/dev/null
+          if grep -iEq '(password|pwd)\s*=' history.txt inspect.txt; then echo "::error::credential in image metadata"; exit 1; fi
+          if grep -rIiEl '(password|pwd)\s*=\s*[^;"<$ ]{4,}' rootfs/app; then echo "::error::credential in image files"; exit 1; fi
+          if grep -rIlF "$MSSQL_SA_PASSWORD" rootfs/app; then echo "::error::secret in image files"; exit 1; fi
+          echo "OK: no credential baked into the image"
+
+      - name: Start SQL Server (deployment dependency)
+        run: |
+          docker network create lab
+          docker run -d --name sql --network lab -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 40); do
+            if docker exec sql sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q "SELECT 1"' >/dev/null 2>&1; then
+              echo "SQL Server ready"; exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::SQL Server did not start"; exit 1
+
+      - name: NEGATIVE check - credential env var not set
+        run: |
+          docker run -d --name api-neg --network lab -p 8081:8080 devopslab-api:verify
+          sleep 8
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 localhost:8081/healthz/ready || true)
+          echo "Without ConnectionStrings__Default: GET /healthz/ready -> $code"
+          docker logs api-neg 2>&1 | tail -15
+          [ "$code" != "200" ] || { echo "::error::service is ready WITHOUT a credential"; exit 1; }
+          echo "OK: service is NOT ready without the credential"
+
+      - name: POSITIVE check - rotated credential injected at deploy time
+        run: |
+          export ConnectionStrings__Default="Server=sql,1433;Database=DevOpsLab;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+          docker run -d --name api-pos --network lab -p 8080:8080 \
+            -e ASPNETCORE_ENVIRONMENT=Staging -e ConnectionStrings__Default devopslab-api:verify
+          code=000
+          for i in $(seq 1 30); do
+            code=$(curl -s -o ready.json -w '%{http_code}' localhost:8080/healthz/ready || true)
+            [ "$code" = "200" ] && break
+            sleep 3
+          done
+          echo "With credential from environment: GET /healthz/ready -> $code"
+          cat ready.json; echo
+          [ "$code" = "200" ]
+
+      - name: Zero leakage - container logs and HTTP responses
+        run: |
+          { docker logs api-pos; docker logs api-neg; } > api.log 2>&1
+          for u in / /healthz /healthz/live /healthz/ready; do curl -s "localhost:8080$u"; echo; done > responses.txt
+          if grep -Fq "$MSSQL_SA_PASSWORD" api.log responses.txt; then echo "::error::secret leaked"; exit 1; fi
+          if grep -iEq '(password|pwd)\s*=' api.log responses.txt; then echo "::error::connection-string password leaked"; exit 1; fi
+          echo "OK: no credential in container logs or HTTP responses"
+          cat responses.txt
