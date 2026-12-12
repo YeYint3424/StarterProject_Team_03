@@ -46,6 +46,9 @@ What belongs to Staging, and where it comes from:
 To see what is running on the Staging host: `docker ps`, or the summary of the latest
 *deploy-staging* run (it records image, digest and commit).
 
+Staging host: a GitHub Codespace (Linux x64), runner `codespace-staging`, label `devopslab-host`.
+Run `bash scripts/codespace-staging.sh net-fix` and `runner-start` after every Codespace restart.
+
 ## Production
 
 Session 10: the same digest, after Staging is green and a reviewer approves. Not deployed yet.
