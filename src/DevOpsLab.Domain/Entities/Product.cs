@@ -12,6 +12,7 @@ public sealed class Product
     public const int SkuMinLength = 3;
     public const int SkuMaxLength = 32;
     public const int NameMaxLength = 200;
+    public const int StatusMaxLength = 20;
 
     /// <summary>A single price change may not raise the price by more than this factor.</summary>
     public const decimal MaxPriceIncreaseFactor = 1.50m;
@@ -38,6 +39,9 @@ public sealed class Product
     public int StockQuantity { get; private set; }
     public bool IsActive { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
+
+    // Expand (Session 10): the column exists; nothing reads or writes it yet.
+    public string? Status { get; private set; }
 
     public static Product Create(Guid categoryId, string sku, string name, decimal price, int stockQuantity)
     {

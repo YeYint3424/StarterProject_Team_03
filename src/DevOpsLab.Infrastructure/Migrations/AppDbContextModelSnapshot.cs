@@ -75,6 +75,10 @@ namespace DevOpsLab.Infrastructure.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<string>("Status")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<int>("StockQuantity")
                         .HasColumnType("int");
 
