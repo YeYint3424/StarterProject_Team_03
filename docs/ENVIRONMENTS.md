@@ -10,7 +10,7 @@ comes from the environment, **never from the image**.
 | Database password (`MSSQL_SA_PASSWORD`) | `.env` (git-ignored) | GitHub Environment `staging` — secret | GitHub Environment `production` — secret | secret |
 | `ASPNETCORE_HTTP_PORTS` | `8080` | `8080` | `8080` | environment variable (image default) |
 | Published port | `8080` (`API_PORT`) | `8081` | `8082` | environment variable |
-| Image | built locally (`devopslab-api:local`) | `ghcr.io/ctphu/starterproject@sha256:<digest>` | **the same digest** that passed Staging | registry |
+| Image | built locally (`devopslab-api:local`) | `ghcr.io/yeyint3424/starterproject_team_03@sha256:<digest>` | **the same digest** that passed Staging | registry |
 
 ## What the search found, and what we decided
 
@@ -41,10 +41,13 @@ What belongs to Staging, and where it comes from:
 | Port | `API_PORT` = `8081`, an Environment **variable** |
 | Environment name | `ASPNETCORE_ENVIRONMENT` = `Staging`, an Environment **variable** |
 | Database password | `MSSQL_SA_PASSWORD`, an Environment **secret** (never the Development one) |
-| Deployed image | `ghcr.io/ctphu/starterproject@sha256:<digest>` - always a digest, never a tag |
+| Deployed image | `ghcr.io/yeyint3424/starterproject_team_03@sha256:<digest>` - always a digest, never a tag |
 
 To see what is running on the Staging host: `docker ps`, or the summary of the latest
 *deploy-staging* run (it records image, digest and commit).
+
+Staging host: a GitHub Codespace (Linux x64), runner `codespace-staging`, label `devopslab-host`.
+Run `bash scripts/codespace-staging.sh net-fix` and `runner-start` after every Codespace restart.
 
 ## Production
 
