@@ -56,8 +56,8 @@ or a terminal capture. "It works on my machine" is not evidence.
 | 25 | Reusable workflow extracted | 8 | | Shared job used by more than one workflow | |
 | 26 | Automatic SemVer (release-please) | 8 | | A `feat:` commit bumps the minor version | |
 | 27 | Promotion by image digest | 8 | | Deployments reference `sha256:…`, never a mutable tag | |
-| 28 | Staging environment | 9 | | Auto-deploy on merge to `main` | [deploy-staging, run 48747053981](https://github.com/ctphu/StarterProject/actions/runs/48747053981/job/150076783968) - digest `sha256:bd62eda0…` verified, deployed, ready |
-| 29 | Smoke tests on Staging | 9 | | Pipeline stops when they fail | [smoke test PASS 5/5](https://github.com/ctphu/StarterProject/actions/runs/48747053981/job/150076783968) - the stop-on-failure proof comes from the Step 6-7 experiments (not recorded yet) |
+| 28 | Staging environment | 9 | YeYint | Auto-deploy on merge to `main` | [deploy-staging, run 48920942763](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/48920942763/job/150460634515) - digest `sha256:6b92d5c3…` verified, deployed, ready |
+| 29 | Smoke tests on Staging | 9 | YeYint | Pipeline stops when they fail | [green: smoke PASS 5/5](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/48920942763/job/150460634515) · [red exp 1: config missing, *Deploy by digest*](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/48920942763/job/150471775013) · [green](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/48920942763/job/150472443030) · [red exp 2: catalogue EMPTY, *Smoke test*](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/48920942763/job/150473553247) · [green](https://github.com/YeYint3424/StarterProject_Team_03/actions/runs/48920942763/job/150474727592) |
 | 30 | Expand/Contract migration | 10 | | Previous version still runs after the Expand phase | |
 | 31 | Production approval gate | 10 | | Deployment waits for a named reviewer | |
 | 32 | Nginx Blue-Green proxy | 11 | | Traffic switches between colours without dropped connections | |
