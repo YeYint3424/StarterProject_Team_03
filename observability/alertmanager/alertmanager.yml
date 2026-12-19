@@ -1,0 +1,6 @@
+route:
+  receiver: nobody
+  group_by: ["alertname", "environment"]
+
+receivers:
+  - name: nobody
