@@ -1,0 +1,1 @@
+# Alert rules go here in Session 13. Prometheus loads every *.yml in this folder.

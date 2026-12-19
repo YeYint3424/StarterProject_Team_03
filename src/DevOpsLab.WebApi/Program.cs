@@ -35,6 +35,7 @@ if (!app.Environment.IsProduction())
 
 app.UseApplicationExceptionHandling();
 app.UseSerilogRequestLogging();
+app.UseChaos();
 
 if (app.Environment.IsDevelopment())
 {
