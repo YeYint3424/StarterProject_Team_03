@@ -1,5 +1,5 @@
 # =============================================================================
-# deploy/compose.yml - ONE file for every deployed environment (Session 9).
+# deploy/compose.yml - ONE file for every deployed environment (Sessions 9-10).
 #
 #   Staging and Production differ ONLY in the values passed in from outside:
 #   the project name (-p), and the variables below. Nothing in this file, and
@@ -13,13 +13,14 @@
 #   ASPNETCORE_ENVIRONMENT  Staging | Production
 #   API_PORT                host port: 8081 for staging, 8082 for production
 #   MSSQL_SA_PASSWORD       environment secret - a different one per environment
+# Optional:
+#   SEED_DEMO_DATA          true in production for this course (default false)
 # =============================================================================
 
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    # The image exists for amd64 only. Named explicitly so an Apple silicon Mac
-    # runs it under Rosetta (Docker Desktop setting) instead of guessing.
+    # amd64 only (SQL Server) / what CI builds. Named so an Apple silicon Mac runs it under Rosetta.
     platform: linux/amd64
     environment:
       ACCEPT_EULA: "Y"
@@ -48,8 +49,7 @@ services:
     # A digest, never a tag. Compose would happily take ":latest" here -
     # scripts/deploy.sh is what refuses it.
     image: "${IMAGE:?IMAGE is not set - deploy through scripts/deploy.sh}"
-    # CI builds on an amd64 runner, so the digest we promote is an amd64 image.
-    # No-op on an x64 host; on an ARM Mac it is what makes the warning expected.
+    # amd64 only (SQL Server) / what CI builds. Named so an Apple silicon Mac runs it under Rosetta.
     platform: linux/amd64
     depends_on:
       sqlserver:
@@ -57,6 +57,11 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:?ASPNETCORE_ENVIRONMENT is not set - it is an environment variable}"
       ASPNETCORE_HTTP_PORTS: "8080"
+      # Session 10: demo catalogue data. Staging seeds anyway (non-Production);
+      # Production seeds only when this variable is true.
+      SeedDemoData: "${SEED_DEMO_DATA:-false}"
+      # Fallback switch, normally false: see instructor-solution/README.md.
+      MigrateOnStartup: "${MIGRATE_ON_STARTUP:-false}"
       ConnectionStrings__Default: >-
         Server=sqlserver,1433;Database=DevOpsLab;User Id=sa;
         Password=${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD is not set - it is an environment secret};
