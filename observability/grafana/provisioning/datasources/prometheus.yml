@@ -1,3 +1,4 @@
+# Grafana reads this at start: the data source exists without anyone clicking.
 apiVersion: 1
 
 datasources:

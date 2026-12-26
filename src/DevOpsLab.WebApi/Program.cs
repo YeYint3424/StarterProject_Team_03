@@ -6,6 +6,7 @@ using DevOpsLab.WebApi.Endpoints;
 using DevOpsLab.WebApi.Extensions;
 using DevOpsLab.WebApi.HealthChecks;
 using DevOpsLab.WebApi.Middleware;
+using DevOpsLab.WebApi.Observability;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -42,8 +43,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 }
 
+app.UseObservability();               // correlation id -> metrics -> request log
 app.UseApplicationExceptionHandling();
-app.UseSerilogRequestLogging();
 app.UseChaos();
 
 if (app.Environment.IsDevelopment())
@@ -53,6 +54,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapApplicationHealthChecks();
+app.MapObservability();               // GET /metrics
 app.MapProductEndpoints();
 
 app.MapGet("/", () => Results.Ok(new

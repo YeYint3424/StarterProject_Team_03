@@ -70,6 +70,7 @@ services:
         Password=${DB_PASSWORD_BLUE:?DB_PASSWORD_BLUE is not set - deploy through scripts/deploy.sh};
         TrustServerCertificate=True;Encrypt=True
       # Fault injection for release drills. 0 = off. Never set by the pipeline.
+      Deployment__Colour: "blue"
       Chaos__ErrorPercent: "${CHAOS_PERCENT_BLUE:-0}"
       Chaos__StartAfterSeconds: "${CHAOS_AFTER_BLUE:-0}"
     ports:
@@ -96,6 +97,7 @@ services:
         Server=sqlserver,1433;Database=DevOpsLab;User Id=sa;
         Password=${DB_PASSWORD_GREEN:?DB_PASSWORD_GREEN is not set - deploy through scripts/deploy.sh};
         TrustServerCertificate=True;Encrypt=True
+      Deployment__Colour: "green"
       Chaos__ErrorPercent: "${CHAOS_PERCENT_GREEN:-0}"
       Chaos__StartAfterSeconds: "${CHAOS_AFTER_GREEN:-0}"
     ports:
