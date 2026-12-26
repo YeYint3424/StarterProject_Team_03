@@ -417,6 +417,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "oci://$IMAGE_REF" --repo "$GITHUB_REPOSITORY"
 
+      # Needed after the deployment: which version was serving BEFORE it?
+      - name: Remember the version running now
+        id: previous
+        run: echo "ref=$(bash scripts/running-image.sh staging)" >> "$GITHUB_OUTPUT"
+
       # Everything environment-specific arrives here, from the GitHub
       # Environment `staging` - not from the image, not from the repository.
       - name: Deploy by digest
@@ -430,6 +435,17 @@ jobs:
       # `needs` it - Production, from Session 10 - never starts.
       - name: Smoke test on Staging
         run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      # The rollback guarantee, checked on every deployment: the version that
+      # was serving a minute ago must still work on the schema as it is NOW.
+      - name: Previous version still works on the new schema
+        if: steps.previous.outputs.ref != '' && steps.previous.outputs.ref != env.IMAGE_REF
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+          PREVIOUS_REF: ${{ steps.previous.outputs.ref }}
+        run: bash scripts/verify-backward-compat.sh staging "$PREVIOUS_REF"
 
       - name: Deployment record
         if: always()
@@ -448,4 +464,54 @@ jobs:
             echo "| Commit | \`$GITHUB_SHA\` |"
             echo "| Deployed by | $GITHUB_ACTOR |"
             echo "| Commit to Staging-ready | ${lead}s |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    name: deploy-production
+    needs: [publish, deploy-staging]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, devopslab-host]
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: http://localhost:${{ vars.API_PORT }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_REF: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+      BASE_URL: http://localhost:${{ vars.API_PORT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Deploy by digest
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+          SEED_DEMO_DATA: ${{ vars.SEED_DEMO_DATA }}
+        run: bash scripts/deploy.sh production "$IMAGE_REF"
+
+      - name: Smoke test on Production
+        run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      - name: Deployment record
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "### Production deployment: $OUTCOME"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF%@*}\` |"
+            echo "| **Digest** | \`${IMAGE_REF#*@}\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Triggered by | $GITHUB_ACTOR |"
           } >> "$GITHUB_STEP_SUMMARY"
