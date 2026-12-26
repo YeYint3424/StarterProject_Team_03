@@ -1,96 +1,63 @@
 #!/usr/bin/env bash
-# Lab 4 mandatory evidence: after the EXPAND migration, the PREVIOUS version
-# of the application still works on the NEW schema.
+# Is rolling back still possible? (Session 10's proof, Blue-Green edition.)
 #
-#   bash scripts/verify-backward-compat.sh staging ghcr.io/<owner>/<repo>@sha256:<OLD digest>
+#   bash scripts/verify-backward-compat.sh staging
 #
-# Starts the OLD image next to the running environment - same database, same
-# network, same configuration, a different host port - runs the smoke test
-# against it, and removes it again.
+# After a Blue-Green release the PREVIOUS version is not gone: it is the
+# standby colour, still running, on the SAME database. So no extra container
+# is needed any more - this script simply checks the two colours against each
+# other:
 #
-# In staging it also lets the OLD version create one product and checks that
-# the CURRENT version can read it - old and new must be able to share the
-# database (Session 11). That product (SKU COMPAT-<time>) stays in Staging.
-# Set COMPAT_WRITE_PROBE=0 to skip it.
+#   1. the previous version (standby) passes the smoke test on today's schema
+#   2. staging only: the previous version CREATES a product, and the current
+#      version (active) reads it back - old and new really share the database
 #
-# Needs the same variables as deploy.sh: MSSQL_SA_PASSWORD, API_PORT,
-# ASPNETCORE_ENVIRONMENT. COMPAT_PORT (default 8089) is the temporary port.
+# Exit 0 = PASS, or nothing to compare (no standby yet / same image).
+# Exit 1 = the previous version does not work: switching back would NOT recover.
 #
-# Exit 0 = the old version passed every smoke check on today's schema.
-# Exit 1 = it did not: the migration is NOT backward compatible, and a
-#          rollback of the image would not bring the system back.
+# Needs: MSSQL_SA_PASSWORD, API_PORT, ASPNETCORE_ENVIRONMENT.
 set -euo pipefail
-export MSYS_NO_PATHCONV=1
-export MSYS2_ARG_CONV_EXCL='*'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/bluegreen.sh
+. "$HERE/bluegreen.sh"
 
-ENVIRONMENT="${1:-}"
-OLD_REF="${2:-}"
-COMPAT_PORT="${COMPAT_PORT:-8089}"
-COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose.yml}"
-SMOKE="${SMOKE:-scripts/smoke-test.sh}"
-
-case "$ENVIRONMENT" in
-  staging|production) ;;
-  *) echo "usage: verify-backward-compat.sh <staging|production> <OLD image@sha256:digest>" >&2; exit 2 ;;
-esac
-if ! [[ "$OLD_REF" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
-  echo "FAIL  '$OLD_REF' is not image@sha256:<64 hex> - name the old version by digest." >&2
-  exit 1
-fi
-: "${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD is not set}"
-: "${API_PORT:?API_PORT is not set}"
-: "${ASPNETCORE_ENVIRONMENT:?ASPNETCORE_ENVIRONMENT is not set}"
-[ -f "$COMPOSE_FILE" ] || { echo "FAIL  $COMPOSE_FILE not found - run from the repository root." >&2; exit 1; }
+SMOKE="${SMOKE:-$HERE/smoke-test.sh}"
+[ -n "${1:-}" ] || { echo "usage: verify-backward-compat.sh <staging|production>" >&2; exit 2; }
+bg_init "$1"
 [ -f "$SMOKE" ] || { echo "FAIL  $SMOKE not found." >&2; exit 1; }
 
-PROJECT="devopslab-$ENVIRONMENT"
-NAME="$PROJECT-compat-old"
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"; }
-
-current_cid="$(compose ps -q api | head -n 1)"
-[ -n "$current_cid" ] || { echo "FAIL  $PROJECT is not running - deploy it first." >&2; exit 1; }
-current="$(docker inspect --format '{{.Config.Image}}' "$current_cid")"
-
-if [ "$current" = "$OLD_REF" ]; then
-  echo "FAIL  that digest is the version running now. Give the digest of the version BEFORE the migration." >&2
-  exit 1
+ACTIVE="$(bg_active)"
+[ -n "$ACTIVE" ] || { echo "SKIP  $ENVIRONMENT has no Blue-Green release yet - nothing to compare."; exit 0; }
+STANDBY="$(bg_other "$ACTIVE")"
+if [ -z "$(bg_cid "api-$STANDBY")" ]; then
+  echo "SKIP  no standby colour is running in $ENVIRONMENT - there is no previous version to check."
+  exit 0
 fi
 
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
-trap cleanup EXIT
-cleanup
+OLD_IMAGE="$(bg_image "$STANDBY")"; NEW_IMAGE="$(bg_image "$ACTIVE")"
+OLD_URL="$(bg_url "$STANDBY")";     NEW_URL="$(bg_url "$ACTIVE")"
 
 echo "== Backward compatibility on $ENVIRONMENT"
-echo "      schema   as migrated for  ${current#*@}"
-echo "      old app  ${OLD_REF#*@}"
-echo "      port     $COMPAT_PORT (temporary)"
-
-docker pull "$OLD_REF" >/dev/null || { echo "FAIL  cannot pull $OLD_REF" >&2; exit 1; }
-
-# Same service definition, same environment, same network - only the image
-# (the OLD digest) and the host port differ.
-IMAGE="$OLD_REF" compose run -d --no-deps --name "$NAME" -p "$COMPAT_PORT:8080" api >/dev/null \
-  || { echo "FAIL  cannot start the old version" >&2; exit 1; }
+echo "      current   $ACTIVE   ${NEW_IMAGE#*@}"
+echo "      previous  $STANDBY  ${OLD_IMAGE#*@}   (the way back)"
+if [ "$OLD_IMAGE" = "$NEW_IMAGE" ]; then
+  echo "SKIP  both colours run the same image - nothing to compare."
+  exit 0
+fi
 
 fail() {
-  echo "---- last 30 log lines of the OLD version ----" >&2
-  docker logs --tail 30 "$NAME" >&2 || true
+  echo "---- last 30 log lines of the PREVIOUS version ($STANDBY) ----" >&2
+  docker logs --tail 30 "$(bg_cid "api-$STANDBY")" >&2 2>/dev/null || true
   echo "FAIL  $1" >&2
-  echo "      This migration is not backward compatible: an image rollback would not recover the system." >&2
+  echo "      Switching back to $STANDBY would NOT recover the system." >&2
   exit 1
 }
 
-OLD_URL="http://localhost:$COMPAT_PORT"
-NEW_URL="http://localhost:$API_PORT"
+echo "-- 1. previous version, smoke test (reads)"
+bash "$SMOKE" "$OLD_URL" --timeout 60 || fail "the previous version does NOT pass the smoke test on the current schema."
 
-# --- 1. The old version READS the new schema ---------------------------------
-echo "-- 1. old version, smoke test (reads)"
-bash "$SMOKE" "$OLD_URL" --timeout 120 || fail "the previous version does NOT pass the smoke test on the new schema."
-
-# --- 2. The old version WRITES to the new schema, and the new version reads --
-# Staging only: this creates one product (SKU COMPAT-<time>) and leaves it there.
 if [ "$ENVIRONMENT" = "staging" ] && [ "${COMPAT_WRITE_PROBE:-1}" = "1" ]; then
-  echo "-- 2. old version writes a product; current version reads it back"
+  echo "-- 2. previous version writes a product; current version reads it back"
   category="$(curl -s --max-time 10 "$OLD_URL/api/products" | python3 -c '
 import json, sys
 try:
@@ -106,7 +73,7 @@ except Exception:
             -d "{\"categoryId\":\"$category\",\"sku\":\"$sku\",\"name\":\"Backward compatibility probe\",\"price\":1.00,\"stockQuantity\":1}" \
           2>/dev/null || true)"
   code="$(printf '%s' "$resp" | tail -n 1)"
-  [ "$code" = "201" ] || fail "the previous version cannot CREATE a product on the new schema (HTTP $code). A new column that is NOT NULL without a default does this."
+  [ "$code" = "201" ] || fail "the previous version cannot CREATE a product on the current schema (HTTP $code)."
 
   id="$(printf '%s' "$resp" | sed '$d' | python3 -c '
 import json, sys
@@ -117,13 +84,12 @@ except Exception:
 ' 2>/dev/null || true)"
   [ -n "$id" ] || fail "the previous version created a product but returned no id."
 
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$NEW_URL/api/products/$id" 2>/dev/null || true)"
-  [ "$code" = "200" ] || fail "the CURRENT version cannot read a product written by the previous version (HTTP $code). It must tolerate rows where the new column is still empty."
-  echo "      created $sku through the old version, read back through the current version"
+  code="$(bg_http "$NEW_URL/api/products/$id" 10)"
+  [ "$code" = "200" ] || fail "the CURRENT version cannot read a product written by the previous version (HTTP $code)."
+  echo "      created $sku through $STANDBY, read back through $ACTIVE"
 else
   echo "-- 2. write probe skipped (staging only)"
 fi
 
-echo "PASS  the previous version still works on the new schema."
-echo "      Rolling the IMAGE back is still possible after this migration."
-exit 0
+echo "PASS  the previous version still works next to the current one."
+echo "      Rollback is one command:  bash scripts/bluegreen.sh switch $ENVIRONMENT $STANDBY"

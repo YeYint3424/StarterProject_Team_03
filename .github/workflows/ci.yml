@@ -417,11 +417,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "oci://$IMAGE_REF" --repo "$GITHUB_REPOSITORY"
 
-      # Needed after the deployment: which version was serving BEFORE it?
-      - name: Remember the version running now
-        id: previous
-        run: echo "ref=$(bash scripts/running-image.sh staging)" >> "$GITHUB_OUTPUT"
-
       # Everything environment-specific arrives here, from the GitHub
       # Environment `staging` - not from the image, not from the repository.
       - name: Deploy by digest
@@ -436,17 +431,25 @@ jobs:
       - name: Smoke test on Staging
         run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
 
-      # The rollback guarantee, checked on every deployment: the version that
-      # was serving a minute ago must still work on the schema as it is NOW.
-      - name: Previous version still works on the new schema
-        if: steps.previous.outputs.ref != '' && steps.previous.outputs.ref != env.IMAGE_REF
+      # The PREVIOUS version is still running as the standby colour. It must
+      # still read and write next to the new one - or switching back would not
+      # recover Production, and Production is never offered this digest.
+      - name: Previous version still works next to the new one
         env:
           MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
           API_PORT: ${{ vars.API_PORT }}
           ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
-          PREVIOUS_REF: ${{ steps.previous.outputs.ref }}
-        run: bash scripts/verify-backward-compat.sh staging "$PREVIOUS_REF"
+        run: bash scripts/verify-backward-compat.sh staging
 
+      - name: Blue-Green status
+        if: always()
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: |
+          {
+            echo '
       - name: Deployment record
         if: always()
         env:
