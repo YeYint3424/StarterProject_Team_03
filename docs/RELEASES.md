@@ -17,6 +17,12 @@ bash scripts/verify-release.sh ghcr.io/<owner>/<repo>:<version> <owner>/<repo>
 
 and write your name in the last column only if it printed `PASS`.
 
+## Rollback
+
+Rollback: `bash scripts/bluegreen.sh switch <environment> <standby colour>`
+
+The previous version keeps running as the standby colour, so this takes seconds and rebuilds nothing.
+
 ## Retention policy
 
 | What | Kept | Why |
