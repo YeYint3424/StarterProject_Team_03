@@ -1,0 +1,68 @@
+# =============================================================================
+# Alert rules (Session 13) - LAYER 1: inside the observability stack.
+#
+# Prometheus evaluates every rule each 15 s (evaluation_interval). A rule is
+# just a query: every series it returns is a problem.
+#
+#   returns something            -> PENDING
+#   still true after `for:`      -> FIRING -> Alertmanager -> your channel
+#   returns nothing again        -> RESOLVED (a second message)
+#
+# Severity says how fast a person must act - not how interesting the graph is:
+#   sev1   the service is gone for everybody             act now
+#   sev2   the service is badly degraded                 act now, in hours of work
+#   sev3   limited effect, still usable                  look at it today
+#
+# Every alert must have a line in RUNBOOK.md. An alert nobody knows how to
+# answer is noise.
+#
+# Check:  bash scripts/observability.sh check
+# Load:   bash scripts/observability.sh reload
+# =============================================================================
+
+groups:
+  - name: devopslab
+    rules:
+      # No colour of an environment answers Prometheus any more.
+      # max(): one colour down is normal - the standby is stopped after a
+      # rollback, and restarted during every release.
+      - alert: ServiceDown
+        expr: max by (environment) (up{job="devopslab-api"}) == 0
+        for: 30s
+        labels:
+          severity: sev1
+        annotations:
+          summary: "{{ $labels.environment }}: no colour is answering"
+          description: "Prometheus cannot reach blue or green. Users get an error on every page."
+          runbook: "RUNBOOK.md - section 5.1 ServiceDown"
+
+      # More than 5% of /api requests end in a 5xx.
+      # No traffic -> 0/0 -> no result -> NO ALERT. That blind spot is why
+      # there is a second layer.
+      - alert: HighErrorRate
+        expr: |
+          sum by (environment) (rate(http_requests_received_total{job="devopslab-api", endpoint=~"/api.*", code=~"5.."}[1m]))
+            /
+          sum by (environment) (rate(http_requests_received_total{job="devopslab-api", endpoint=~"/api.*"}[1m]))
+            > 0.05
+        for: 1m
+        labels:
+          severity: sev2
+        annotations:
+          summary: "{{ $labels.environment }}: {{ $value | humanizePercentage }} of requests fail"
+          description: "More than 5% of /api requests have been answered 5xx for one minute."
+          runbook: "RUNBOOK.md - section 5.2 HighErrorRate"
+
+      # 1 user in 20 waits longer than half a second.
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (environment, le) (rate(http_request_duration_seconds_bucket{job="devopslab-api", endpoint=~"/api.*"}[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: sev3
+        annotations:
+          summary: "{{ $labels.environment }}: p95 latency is {{ $value | humanizeDuration }}"
+          description: "5% of /api requests have taken longer than this for two minutes."
+          runbook: "RUNBOOK.md - section 5.3 HighLatencyP95"

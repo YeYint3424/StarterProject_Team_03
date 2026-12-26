@@ -1,6 +1,51 @@
+# =============================================================================
+# Alertmanager (Session 13): who is told, how often, and when to keep quiet.
+#
+# THE WEBHOOK URL IS A SECRET: anyone who has it can write in your channel.
+# It is not in this file. Alertmanager reads it from
+#
+#   observability/alertmanager/secrets/discord_webhook_url     (git-ignored)
+#
+# Telegram instead of Discord: use alertmanager.telegram.yml (course materials).
+#
+# Check:  bash scripts/observability.sh check
+# Load:   bash scripts/observability.sh reload
+# =============================================================================
+
 route:
-  receiver: nobody
+  receiver: team-channel
+  # One message per problem per environment - not one per series.
   group_by: ["alertname", "environment"]
+  group_wait: 10s        # wait a moment: related alerts travel in one message
+  group_interval: 1m     # news about a group that was already announced
+  repeat_interval: 4h    # still broken? say so again - rarely
+  routes:
+    - matchers: ['severity="sev1"']
+      receiver: team-channel
+      repeat_interval: 15m
+    - matchers: ['severity="sev3"']
+      receiver: team-channel
+      repeat_interval: 24h
+
+# When the whole service is gone, "requests fail" and "requests are slow" are
+# not news. One cause, one message.
+inhibit_rules:
+  - source_matchers: ['alertname="ServiceDown"']
+    target_matchers: ['alertname=~"HighErrorRate|HighLatencyP95"']
+    equal: ["environment"]
+  - source_matchers: ['alertname="HighErrorRate"']
+    target_matchers: ['alertname="HighLatencyP95"']
+    equal: ["environment"]
 
 receivers:
-  - name: nobody
+  - name: team-channel
+    discord_configs:
+      - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url
+        send_resolved: true
+        title: '{{ if eq .Status "firing" }}🔴 {{ .CommonLabels.severity | toUpper }}{{ else }}✅ RESOLVED{{ end }} · {{ .CommonLabels.alertname }} · {{ .CommonLabels.environment }}'
+        message: |-
+          {{ range .Alerts }}{{ .Annotations.summary }}
+          {{ .Annotations.description }}
+          → {{ .Annotations.runbook }}
+          since {{ .StartsAt.UTC.Format "15:04:05" }} UTC
+          {{ end }}
