@@ -178,6 +178,7 @@ cmd_reset() {
   [ "$answer" = "yes" ] || die "cancelled"
   # `down` only needs the variables to exist; the values are not used.
   IMAGE=reset MSSQL_SA_PASSWORD="<unused>" API_PORT=1 ASPNETCORE_ENVIRONMENT=reset \
+    BLUE_PORT=1 GREEN_PORT=1 DB_PASSWORD_BLUE="<unused>" DB_PASSWORD_GREEN="<unused>" \
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans
   ok "stack and volume removed - the next deploy creates the database with the password you export then"
 }

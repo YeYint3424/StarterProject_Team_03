@@ -25,6 +25,11 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(p => p.StockQuantity).IsRequired();
         builder.Property(p => p.IsActive).IsRequired();
+
+        // Expand (Session 10). No .IsRequired(): the previous version inserts
+        // rows without this column, so it must stay nullable until Contract.
+        builder.Property(p => p.Status).HasMaxLength(Product.StatusMaxLength);
+
         builder.Property(p => p.CreatedAtUtc).IsRequired();
 
         builder.HasIndex(p => p.Sku).IsUnique();

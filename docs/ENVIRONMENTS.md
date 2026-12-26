@@ -21,7 +21,7 @@ Search used: `grep -rn -i -E 'localhost|staging|production|prod|\.internal|:1433
 |---|---|
 | `src/DevOpsLab.WebApi/appsettings.json` — `Server=localhost,1433;…` (no password) | A **default for local development**. Every other environment overrides it with `ConnectionStrings__Default`. The password is never in the file. |
 | `src/DevOpsLab.WebApi/Properties/launchSettings.json` — `http://localhost:5080` | Used only by `dotnet run` on a developer machine. Not part of the image. |
-| `src/DevOpsLab.WebApi/Program.cs` — `if (!app.Environment.IsProduction())` migrates and seeds at startup | Acceptable **until Session 10**. From Session 10 migrations are promoted through the pipeline, and this block must stop running outside Development. |
+| `src/DevOpsLab.WebApi/Program.cs` — migrates at startup only when `IsDevelopment()` | Since Session 10 the pipeline applies migrations in Staging and Production, with the bundle inside the image. |
 | `src/DevOpsLab.WebApi/Program.cs` — `app.Environment.EnvironmentName` returned by `GET /` | Reads the environment name; does not branch on it. Good: it lets a smoke test confirm *where* it is talking to. |
 
 ## How a change reaches Staging
@@ -48,6 +48,18 @@ To see what is running on the Staging host: `docker ps`, or the summary of the l
 
 Staging host: a GitHub Codespace (Linux x64), runner `codespace-staging`, label `devopslab-host`.
 Run `bash scripts/codespace-staging.sh net-fix` and `runner-start` after every Codespace restart.
+
+## Blue-Green (Session 11)
+
+Each environment runs two copies of the API on **one** database. The proxy sends all traffic to one of them.
+
+| Door | Staging | Production | Who can use it |
+|---|---|---|---|
+| `proxy` (public) | 8081 | 8082 | everybody |
+| `api-blue` | 8181 | 8182 | this machine only |
+| `api-green` | 8281 | 8282 | this machine only |
+
+See which colour is active: `bash scripts/bluegreen.sh status staging`
 
 ## Production
 
