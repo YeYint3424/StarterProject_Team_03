@@ -431,6 +431,25 @@ jobs:
       - name: Smoke test on Staging
         run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
 
+      # The PREVIOUS version is still running as the standby colour. It must
+      # still read and write next to the new one - or switching back would not
+      # recover Production, and Production is never offered this digest.
+      - name: Previous version still works next to the new one
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: bash scripts/verify-backward-compat.sh staging
+
+      - name: Blue-Green status
+        if: always()
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: |
+          {
+            echo '
       - name: Deployment record
         if: always()
         env:
@@ -448,4 +467,54 @@ jobs:
             echo "| Commit | \`$GITHUB_SHA\` |"
             echo "| Deployed by | $GITHUB_ACTOR |"
             echo "| Commit to Staging-ready | ${lead}s |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    name: deploy-production
+    needs: [publish, deploy-staging]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, devopslab-host]
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: http://localhost:${{ vars.API_PORT }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_REF: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+      BASE_URL: http://localhost:${{ vars.API_PORT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Deploy by digest
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+          SEED_DEMO_DATA: ${{ vars.SEED_DEMO_DATA }}
+        run: bash scripts/deploy.sh production "$IMAGE_REF"
+
+      - name: Smoke test on Production
+        run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      - name: Deployment record
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "### Production deployment: $OUTCOME"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF%@*}\` |"
+            echo "| **Digest** | \`${IMAGE_REF#*@}\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Triggered by | $GITHUB_ACTOR |"
           } >> "$GITHUB_STEP_SUMMARY"

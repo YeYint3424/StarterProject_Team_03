@@ -24,6 +24,16 @@ RUN dotnet publish src/DevOpsLab.WebApi/DevOpsLab.WebApi.csproj \
         --output /app/publish \
         /p:UseAppHost=false
 
+# 5. Session 10 - the migration bundle: one executable that applies every
+#    pending migration. Built from the same source, in the same build - so the
+#    bundle that runs in Staging is, byte for byte, the one that runs in Production.
+RUN dotnet tool install dotnet-ef --tool-path /tools --version 8.0.10
+RUN /tools/dotnet-ef migrations bundle \
+        --project src/DevOpsLab.Infrastructure/DevOpsLab.Infrastructure.csproj \
+        --startup-project src/DevOpsLab.WebApi/DevOpsLab.WebApi.csproj \
+        --configuration Release \
+        --output /app/publish/efbundle
+
 # --- Stage 2: runtime --------------------------------------------------------
 # noble-chiseled: Ubuntu 24.04, no shell, no package manager, non-root by default.
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-noble-chiseled-extra AS runtime
